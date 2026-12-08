@@ -117,6 +117,7 @@ export {
   fakeFrameOrigin,
   postFrameForm,
   reloadFrame,
+  watchNewTabs,
 } from './frames';
 export { PREVIEW_RENDERER_ORIGIN, servePreviewRenderer } from './preview-renderer';
 export type {
