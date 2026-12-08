@@ -12,13 +12,18 @@ export type SiteAccess =
   | { kind: 'grant'; grant: string }
   | { kind: 'session' };
 
-/** Returns a function that resolves how to open the site's pages now, with a grant that is still good. */
-export function useSiteAccess(): () => Promise<SiteAccess> {
+/** Whether the site is private, undefined until settings have loaded. */
+export function useIsPrivateSite(): boolean | undefined {
   const { data: settingsData } = useBrowseSettings();
-  const getGrant = useGetPrivateSiteGrant();
-  const isPrivate = settingsData
+  return settingsData
     ? getSettingValue<boolean>(settingsData.settings, 'is_private') === true
     : undefined;
+}
+
+/** Returns a function that resolves how to open the site's pages now, with a grant that is still good. */
+export function useSiteAccess(): () => Promise<SiteAccess> {
+  const isPrivate = useIsPrivateSite();
+  const getGrant = useGetPrivateSiteGrant();
 
   return useCallback(async () => {
     if (isPrivate === false) {
