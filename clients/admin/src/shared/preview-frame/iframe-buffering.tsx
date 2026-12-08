@@ -14,6 +14,8 @@ type IframeBufferingProps = {
   className?: string;
   parentClassName?: string;
   testId?: string;
+  /** -1 keeps the frames out of the keyboard's tab order. */
+  tabIndex?: number;
   addDelay?: boolean;
   /**
    * Starts another page at the top, rather than where the one on screen was scrolled: for a
@@ -48,6 +50,7 @@ const IframeBuffering: React.FC<IframeBufferingProps> = ({
   className,
   parentClassName,
   testId,
+  tabIndex,
   addDelay = false,
   resetsScrollOnNewPage = false,
   visible = true,
@@ -182,6 +185,7 @@ const IframeBuffering: React.FC<IframeBufferingProps> = ({
             interactive={interactive}
             scrollY={slot.scrollY}
             siteUrl={siteUrl}
+            tabIndex={tabIndex}
             title={`Buffered Preview ${index + 1}`}
             visible={visible && visibleIndex === index}
             // A page that can't render shows its error, as a page that has loaded would show
