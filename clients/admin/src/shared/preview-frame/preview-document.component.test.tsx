@@ -606,6 +606,7 @@ describe('the preview helper', () => {
         'baseURI',
         'documentElement',
         'body',
+        'addEventListener',
       ];
       const { frame, messages, loaded } = load(
         `<!doctype html><html><body style="margin: 0">
