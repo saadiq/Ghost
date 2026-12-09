@@ -4305,8 +4305,6 @@ services:
           - core/server/api/endpoints/notifications.js
           - core/server/services/settings/settings-service.js
           - core/server/services/settings/settings-bread-service.js
-          - core/server/models/base/listeners.js
-          - core/server/models/index.js
         tests: []
       consumers:
         summary: >-
@@ -4345,9 +4343,9 @@ services:
           API controller persists the complete resulting array. Dismissal retains records and
           adds the user to seenBy; legacy seen applies only without seenBy. Cache reinitialization
           preserves the cache-manager object, so the retained root reads its current store.
-          A model listener prunes old seen records except explicit release notifications,
-          using seen rather than seenBy. No notification-level serialization protects the
-          concurrent read/replace operations.
+          add drops custom records that can no longer show on the running version, and
+          records without versions two months after a dismissal. No notification-level
+          serialization protects the concurrent read/replace operations.
         sources:
           - core/server/services/notifications/index.js
           - core/server/services/notifications/notifications.js
@@ -4356,10 +4354,7 @@ services:
           - core/shared/settings-cache/cache-manager.js
           - core/server/models/settings.js
           - core/server/services/settings/settings-bread-service.js
-          - core/server/models/base/listeners.js
-          - core/server/models/index.js
         tests:
-          - test/legacy/models/base/listeners.test.js
           - test/e2e-api/admin/notifications.test.js
           - test/unit/server/services/notifications/notifications.test.js
       configuration:
@@ -4379,17 +4374,13 @@ services:
           The Notifications instance borrows settings/model resources and creates no timer, listener, pool
           or queue. Normal API mutations await SettingsBREADService persistence; malformed
           non-array data instead triggers an untracked SettingsModel.edit reset from the read
-          path. Model import registers a settings.notifications.edited listener which can
-          start another whole-array settings write without the original edit awaiting it.
-          The API's eager SettingsBREADService has its own mail resources. No path exposes
+          path. The API's eager SettingsBREADService has its own mail resources. No path exposes
           notification-specific cancellation or drain.
         sources:
           - core/server/services/notifications/notifications.js
           - core/server/api/endpoints/notifications.js
           - core/server/services/settings/settings-bread-service.js
           - core/server/lib/mail/ghost-mailer.js
-          - core/server/models/base/listeners.js
-          - core/server/models/index.js
         tests:
           - test/unit/server/services/notifications/notifications.test.js
       failures:
@@ -4398,16 +4389,11 @@ services:
           NoPermissionError for an undismissible item and NotFoundError for an unknown ID.
           Only the outer stored array is validated; invalid members or version data can throw.
           A non-array read returns empty immediately while resetting storage; reset rejection
-          is not caught or returned to that caller. The separate age-pruning listener calls
-          errors.logError on write rejection, but that method is absent in the current errors
-          package, replacing the write failure with TypeError.
-          API write failures propagate.
+          is not caught or returned to that caller. API write failures propagate.
         sources:
           - package.json
           - core/server/services/notifications/notifications.js
           - core/server/api/endpoints/notifications.js
-          - core/server/models/base/listeners.js
-          - core/server/models/index.js
         tests:
           - test/unit/server/services/notifications/notifications.test.js
     unverified: []
@@ -4436,12 +4422,6 @@ services:
         rows; missing IDs or duplicate IDs within a batch are not characterized. destroyAll
         sets seen without updating seenBy. Missing/undismissible/already-seen errors and malformed
         array entries/version values lack focused coverage.
-      - >-
-        Include model-owned age pruning in concurrency, failure and shutdown contracts. It
-        starts a separate whole-array write and ignores seenBy, so one user's dismissal can
-        make an old custom notification eligible for global deletion. Legacy listener tests
-        check counts after success, including a fixed delay; they do not cover races, drain
-        or the unavailable errors.logError rejection handler.
   offers:
     kind: directory
     disposition: migrate

@@ -75,6 +75,471 @@ describe('Notifications Service', function () {
       );
     });
 
+    it('takes the versions a re-sent notice covers, keeping who dismissed it', function () {
+      const stored = [
+        {
+          custom: true,
+          dismissible: false,
+          id: 'advisory',
+          type: 'error',
+          message: 'Update Ghost now',
+          addedAt: '2026-12-01T00:00:00.000Z',
+          createdAtVersion: '6.35.0',
+          seenBy: ['another-user'],
+        },
+      ];
+      sinon.stub(ghostVersion, 'full').value('6.35.1');
+      const notificationsSvc = new Notifications({
+        settingsCache: { get: sinon.fake.returns(stored) },
+      });
+      // Stored without versions, it falls back to the version it was stored on.
+      assert.equal(notificationsSvc.browse({ user: owner }).length, 0);
+
+      const { allNotifications, notificationsToAdd, changed } = notificationsSvc.add({
+        notifications: [
+          {
+            custom: true,
+            id: 'advisory',
+            type: 'error',
+            message: 'Update Ghost now',
+            versionRange: '>=4.0.0 <=6.36.0',
+          },
+        ],
+      });
+
+      assert.equal(notificationsToAdd.length, 0);
+      assert.equal(changed, true);
+      assert.equal(allNotifications[0].versionRange, '>=4.0.0 <=6.36.0');
+      assert.deepEqual(allNotifications[0].seenBy, ['another-user']);
+      assert.equal(notificationsSvc.browse({ user: owner }).length, 1);
+    });
+
+    it('changes nothing when a notice is sent again with the same versions', function () {
+      sinon.stub(ghostVersion, 'full').value('6.35.1');
+      const notificationsSvc = new Notifications({
+        settingsCache: {
+          get: sinon.fake.returns([
+            {
+              custom: true,
+              id: 'advisory',
+              message: 'Update Ghost now',
+              versionRange: '<=6.36.0',
+              createdAtVersion: '6.35.1',
+            },
+          ]),
+        },
+      });
+
+      const { changed } = notificationsSvc.add({
+        notifications: [
+          { custom: true, id: 'advisory', message: 'Update Ghost now', versionRange: '<=6.36.0' },
+        ],
+      });
+
+      assert.equal(changed, false);
+    });
+
+    it('keeps a stored release when it is sent again alongside another notice', function () {
+      const stored = [
+        { custom: false, id: 'release', message: 'Ghost 6.82.0 is out', releaseVersion: '6.82.0' },
+        { custom: true, id: 'advisory', message: 'Update Ghost now' },
+      ];
+      sinon.stub(ghostVersion, 'full').value('6.81.0');
+      const notificationsSvc = new Notifications({
+        settingsCache: { get: sinon.fake.returns(stored) },
+      });
+
+      const { allNotifications, changed } = notificationsSvc.add({
+        notifications: [
+          {
+            custom: false,
+            id: 'release',
+            message: 'Ghost 6.82.0 is out',
+            releaseVersion: '6.82.0',
+          },
+          { custom: true, id: 'advisory', message: 'Update Ghost now', versionRange: '<=6.81.0' },
+        ],
+      });
+
+      assert.equal(changed, true);
+      assert.deepEqual(
+        allNotifications.map(({ id }) => id),
+        ['release', 'advisory'],
+      );
+    });
+
+    it('replaces the stored release with a new one', function () {
+      sinon.stub(ghostVersion, 'full').value('6.81.0');
+      const notificationsSvc = new Notifications({
+        settingsCache: {
+          get: sinon.fake.returns([
+            {
+              custom: false,
+              id: 'old-release',
+              message: 'Ghost 6.82.0 is out',
+              releaseVersion: '6.82.0',
+            },
+          ]),
+        },
+      });
+
+      const { allNotifications, notificationsToAdd } = notificationsSvc.add({
+        notifications: [
+          {
+            custom: false,
+            id: 'new-release',
+            message: 'Ghost 6.83.0 is out',
+            releaseVersion: '6.83.0',
+          },
+        ],
+      });
+
+      assert.deepEqual(allNotifications, []);
+      assert.deepEqual(
+        notificationsToAdd.map(({ id }) => id),
+        ['new-release'],
+      );
+    });
+
+    it('takes the new content of a re-sent notice, so it can be withdrawn in place', function () {
+      sinon.stub(ghostVersion, 'full').value('6.35.1');
+      const notificationsSvc = new Notifications({
+        settingsCache: {
+          get: sinon.fake.returns([
+            {
+              custom: true,
+              dismissible: false,
+              id: 'advisory',
+              type: 'error',
+              message: 'Update Ghost now',
+              versionRange: '<=6.36.0',
+              seenBy: ['another-user'],
+            },
+          ]),
+        },
+      });
+
+      const { allNotifications, notificationsToAdd, changed } = notificationsSvc.add({
+        notifications: [
+          {
+            custom: true,
+            dismissible: true,
+            id: 'advisory',
+            type: 'info',
+            message: '<p onclick="x()">This advisory was withdrawn.</p>',
+            versionRange: '<=6.36.0',
+          },
+        ],
+      });
+
+      assert.equal(changed, true);
+      assert.deepEqual(notificationsToAdd, []);
+      assert.equal(allNotifications[0].message, '<p>This advisory was withdrawn.</p>');
+      assert.equal(allNotifications[0].type, 'info');
+      assert.equal(allNotifications[0].dismissible, true);
+      assert.deepEqual(allNotifications[0].seenBy, ['another-user']);
+    });
+
+    it('keeps an advisory and who dismissed it while another one is sent instead', function () {
+      sinon.stub(ghostVersion, 'full').value('6.35.1');
+      let stored = [];
+      const notificationsSvc = new Notifications({ settingsCache: { get: () => stored } });
+      const advisory = (id) => ({
+        custom: true,
+        id,
+        type: 'error',
+        message: `Advisory ${id}`,
+        versionRange: '<=6.36.0',
+      });
+      const emailed = [];
+      const check = (notice) => {
+        const { allNotifications, notificationsToAdd } = notificationsSvc.add({
+          notifications: [notice],
+        });
+        emailed.push(...notificationsToAdd.map(({ id }) => id));
+        stored = allNotifications.concat(notificationsToAdd);
+      };
+
+      check(advisory('a'));
+      // user-1 dismisses A.
+      stored.find(({ id }) => id === 'a').seenBy = ['user-1'];
+      check(advisory('b'));
+      check(advisory('a'));
+
+      assert.deepEqual(emailed, ['a', 'b']);
+      assert.deepEqual(
+        notificationsSvc.browse({ user: { id: 'user-1' } }).map(({ id }) => id),
+        ['b'],
+      );
+    });
+
+    it('keeps the stored release when a notice without a custom flag is added', function () {
+      sinon.stub(ghostVersion, 'full').value('6.81.0');
+      const notificationsSvc = new Notifications({
+        settingsCache: {
+          get: sinon.fake.returns([
+            {
+              custom: false,
+              id: 'release',
+              message: 'Ghost 6.83.0 is out',
+              releaseVersion: '6.83.0',
+            },
+          ]),
+        },
+      });
+
+      // Ghost's mail warning has no `custom` field.
+      const { allNotifications, notificationsToAdd } = notificationsSvc.add({
+        notifications: [{ type: 'warn', message: 'Ghost is currently unable to send email.' }],
+      });
+
+      assert.deepEqual(
+        [...allNotifications, ...notificationsToAdd].map(({ message }) => message),
+        ['Ghost 6.83.0 is out', 'Ghost is currently unable to send email.'],
+      );
+    });
+
+    for (const order of ['warning first', 'release first']) {
+      it(`stores both a warning and a release sent together, ${order}`, function () {
+        sinon.stub(ghostVersion, 'full').value('6.81.0');
+        let stored = [];
+        const notificationsSvc = new Notifications({ settingsCache: { get: () => stored } });
+        const warning = { type: 'warn', message: 'Ghost is currently unable to send email.' };
+        const release = { custom: false, message: 'Ghost 6.83.0 is out', releaseVersion: '6.83.0' };
+
+        const { notificationsToAdd } = notificationsSvc.add({
+          notifications: order === 'warning first' ? [warning, release] : [release, warning],
+        });
+
+        assert.deepEqual(notificationsToAdd.map(({ message }) => message).sort(), [
+          'Ghost 6.83.0 is out',
+          'Ghost is currently unable to send email.',
+        ]);
+        const [first, second] = notificationsToAdd;
+        assert.notEqual(first.id, second.id);
+
+        // Dismissing one leaves the other unseen.
+        stored = notificationsToAdd;
+        const dismissed = notificationsSvc.destroy({
+          notificationId: first.id,
+          user: { id: 'user-1' },
+        });
+        assert.deepEqual(
+          dismissed.map(({ id, seenBy }) => [id, seenBy]),
+          [
+            [first.id, ['user-1']],
+            [second.id, undefined],
+          ],
+        );
+      });
+    }
+
+    it('offers the newest of new releases sent together, older first', function () {
+      sinon.stub(ghostVersion, 'full').value('6.81.0');
+      let stored = [];
+      const notificationsSvc = new Notifications({ settingsCache: { get: () => stored } });
+
+      const { allNotifications, notificationsToAdd } = notificationsSvc.add({
+        notifications: [
+          { custom: false, id: 'older', message: 'Ghost 6.82.0 is out', releaseVersion: '6.82.0' },
+          { custom: false, id: 'newer', message: 'Ghost 6.83.0 is out', releaseVersion: '6.83.0' },
+        ],
+      });
+      stored = allNotifications.concat(notificationsToAdd);
+
+      assert.deepEqual(
+        notificationsSvc.browse({ user: { id: 'user-1' } }).map(({ id }) => id),
+        ['newer'],
+      );
+    });
+
+    it('keeps one mail warning however often sending fails', function () {
+      sinon.stub(ghostVersion, 'full').value('6.81.0');
+      let stored = [
+        { custom: false, id: 'release', message: 'Ghost 6.83.0 is out', releaseVersion: '6.83.0' },
+      ];
+      const notificationsSvc = new Notifications({ settingsCache: { get: () => stored } });
+
+      for (let i = 0; i < 3; i += 1) {
+        const { allNotifications, notificationsToAdd } = notificationsSvc.add({
+          notifications: [
+            {
+              id: 'direct-mail-unavailable',
+              type: 'warn',
+              message: 'Ghost is currently unable to send email.',
+            },
+          ],
+        });
+        stored = allNotifications.concat(notificationsToAdd);
+      }
+
+      assert.deepEqual(
+        stored.map(({ id }) => id),
+        ['release', 'direct-mail-unavailable'],
+      );
+    });
+
+    it('stores one notice for an ID sent twice in one batch, with the later content', function () {
+      sinon.stub(ghostVersion, 'full').value('6.81.0');
+      let stored = [];
+      const notificationsSvc = new Notifications({ settingsCache: { get: () => stored } });
+      const release = { custom: false, id: 'release', releaseVersion: '6.83.0' };
+
+      const { allNotifications, notificationsToAdd } = notificationsSvc.add({
+        notifications: [
+          { ...release, message: 'Ghost 6.83.0 is out' },
+          { ...release, message: 'Ghost 6.83.0 is out, with a fix' },
+        ],
+      });
+      stored = allNotifications.concat(notificationsToAdd);
+
+      assert.deepEqual(
+        stored.map(({ id, message }) => [id, message]),
+        [['release', 'Ghost 6.83.0 is out, with a fix']],
+      );
+      const user = { id: 'user-1' };
+      stored = notificationsSvc.destroy({ notificationId: 'release', user });
+      assert.deepEqual(notificationsSvc.browse({ user }), []);
+    });
+
+    it('shows a notice without versions that is sent again after an upgrade', function () {
+      const warning = {
+        id: 'direct-mail-unavailable',
+        type: 'warn',
+        message: 'Ghost is currently unable to send email.',
+      };
+      const user = { id: 'user-1' };
+      let stored = [];
+      const notificationsSvc = new Notifications({ settingsCache: { get: () => stored } });
+      const send = () => {
+        const { allNotifications, notificationsToAdd, changed } = notificationsSvc.add({
+          notifications: [warning],
+        });
+        stored = allNotifications.concat(notificationsToAdd);
+        return changed;
+      };
+
+      sinon.stub(ghostVersion, 'full').value('6.80.0');
+      send();
+      assert.equal(send(), false, 'sending it again on the same version changes nothing');
+      assert.equal(notificationsSvc.browse({ user }).length, 1);
+
+      sinon.stub(ghostVersion, 'full').value('6.81.0');
+      assert.deepEqual(notificationsSvc.browse({ user }), [], 'the upgrade hides it');
+      assert.equal(send(), true);
+      assert.deepEqual(
+        stored.map(({ id, createdAtVersion }) => [id, createdAtVersion]),
+        [['direct-mail-unavailable', '6.81.0']],
+      );
+      assert.equal(notificationsSvc.browse({ user }).length, 1);
+    });
+
+    it('shows a corrected notice ahead of one stored since', function () {
+      sinon.stub(ghostVersion, 'full').value('6.81.0');
+      const notice = (id, addedAt) => ({
+        custom: true,
+        id,
+        type: 'info',
+        dismissible: true,
+        location: 'bottom',
+        message: `Notice ${id}`,
+        versionRange: '<7.0.0',
+        createdAtVersion: '6.81.0',
+        addedAt,
+      });
+      let stored = [
+        notice('a', '2026-01-01T00:00:00.000Z'),
+        notice('b', '2026-02-01T00:00:00.000Z'),
+      ];
+      const notificationsSvc = new Notifications({ settingsCache: { get: () => stored } });
+      const user = { id: 'user-1' };
+      assert.deepEqual(
+        notificationsSvc.browse({ user }).map(({ id }) => id),
+        ['b', 'a'],
+      );
+
+      const { allNotifications, changed } = notificationsSvc.add({
+        notifications: [{ ...notice('a'), type: 'error', dismissible: false }],
+      });
+      stored = allNotifications;
+
+      assert.equal(changed, true);
+      assert.deepEqual(
+        notificationsSvc.browse({ user }).map(({ id, type }) => [id, type]),
+        [
+          ['a', 'error'],
+          ['b', 'info'],
+        ],
+      );
+    });
+
+    it('generates an ID for a notice sent with an undefined one', function () {
+      const notificationsSvc = new Notifications({ settingsCache: { get: () => [] } });
+
+      const { notificationsToAdd } = notificationsSvc.add({
+        notifications: [{ id: undefined, custom: true, message: 'Notice' }],
+      });
+
+      assert.match(notificationsToAdd[0].id, /^[0-9a-f]{24}$/);
+    });
+
+    it('keeps a notice the update check still sends, however long ago it was dismissed', function () {
+      sinon.stub(ghostVersion, 'full').value('6.80.0');
+      const advisory = {
+        id: 'advisory',
+        custom: true,
+        type: 'error',
+        message: 'Critical security update available',
+        versionRange: '<6.81.0',
+      };
+      const stored = {
+        ...advisory,
+        createdAtVersion: '6.80.0',
+        addedAt: moment().subtract(1, 'year').toDate(),
+        seen: true,
+        seenBy: ['user-1'],
+      };
+      const notificationsSvc = new Notifications({ settingsCache: { get: () => [stored] } });
+
+      const { allNotifications, changed } = notificationsSvc.add({ notifications: [advisory] });
+
+      assert.equal(changed, false);
+      assert.deepEqual(allNotifications, [stored]);
+      assert.deepEqual(notificationsSvc.browse({ user: { id: 'user-1' } }), []);
+      assert.equal(notificationsSvc.browse({ user: { id: 'user-2' } }).length, 1);
+    });
+
+    it('drops notices that cannot show on this version again', function () {
+      sinon.stub(ghostVersion, 'full').value('6.80.0');
+      const stored = [
+        { id: 'range-applies', custom: true, versionRange: '<6.81.0', createdAtVersion: '6.70.0' },
+        { id: 'range-passed', custom: true, versionRange: '<6.80.0', createdAtVersion: '6.79.0' },
+        { id: 'sent-this-version', custom: true, createdAtVersion: '6.80.0' },
+        { id: 'sent-before-upgrade', custom: true, createdAtVersion: '6.79.0' },
+        { id: 'old-release', custom: false, releaseVersion: '6.70.0' },
+        { id: 'unversioned-recent', seen: true, addedAt: moment().subtract(1, 'week').toDate() },
+        { id: 'unversioned-unseen', seen: false, addedAt: moment().subtract(1, 'year').toDate() },
+        { id: 'unversioned-old', seen: true, addedAt: moment().subtract(3, 'month').toDate() },
+      ].map((notification) => ({ message: 'Notice', ...notification }));
+      const notificationsSvc = new Notifications({ settingsCache: { get: () => stored } });
+
+      const { allNotifications, changed } = notificationsSvc.add({
+        notifications: [{ id: 'new', custom: true, message: 'New' }],
+      });
+
+      assert.equal(changed, true);
+      assert.deepEqual(
+        allNotifications.map(({ id }) => id),
+        [
+          'range-applies',
+          'sent-this-version',
+          'old-release',
+          'unversioned-recent',
+          'unversioned-unseen',
+        ],
+      );
+    });
+
     it('rejects non-string messages', function () {
       const settingsCache = {
         get: sinon.fake.returns([]),
@@ -325,6 +790,96 @@ describe('Notifications Service', function () {
       assert.equal(notifications.length, 2);
       assert.equal(notifications[0].message, 'should be visible');
       assert.equal(notifications[1].message, 'visible even though without a created at property');
+    });
+  });
+
+  describe('browse with the versions the update check sent', function () {
+    function browseOn(version, notification) {
+      sinon.stub(ghostVersion, 'full').value(version);
+      const notificationsSvc = new Notifications({
+        settingsCache: {
+          get: sinon.fake.returns([
+            {
+              id: 'notice',
+              message: 'Notice',
+              addedAt: '2026-12-01T00:00:00.000Z',
+              ...notification,
+            },
+          ]),
+        },
+      });
+      return notificationsSvc.browse({ user: { id: 'user-1' } });
+    }
+
+    it('shows an advisory after an upgrade its range still covers', function () {
+      const advisory = {
+        custom: true,
+        createdAtVersion: '6.35.0',
+        versionRange: '>=4.0.0 <=6.36.0',
+      };
+      assert.equal(browseOn('6.35.1', advisory).length, 1);
+      assert.equal(browseOn('6.37.0', advisory).length, 0);
+    });
+
+    it('shows a release only while it is newer than the running version', function () {
+      const release = { custom: false, createdAtVersion: '6.80.0', releaseVersion: '6.82.0' };
+      assert.equal(browseOn('6.81.0', release).length, 1);
+      assert.equal(browseOn('6.82.0', release).length, 0);
+      assert.equal(browseOn('6.82.1', release).length, 0);
+    });
+
+    it('offers only the newest release', function () {
+      sinon.stub(ghostVersion, 'full').value('6.81.0');
+      const notificationsSvc = new Notifications({
+        settingsCache: {
+          get: sinon.fake.returns([
+            {
+              custom: false,
+              id: 'current',
+              message: 'Ghost 6.83.0 is out',
+              releaseVersion: '6.83.0',
+              addedAt: '2026-12-01T00:00:00.000Z',
+            },
+            {
+              custom: false,
+              id: 'older',
+              message: 'Ghost 6.82.0 is out',
+              releaseVersion: '6.82.0',
+              addedAt: '2026-12-02T00:00:00.000Z',
+            },
+          ]),
+        },
+      });
+
+      assert.deepEqual(
+        notificationsSvc.browse({ user: { id: 'user-1' } }).map(({ id }) => id),
+        ['current'],
+      );
+    });
+
+    it('treats an empty range as no range', function () {
+      sinon.stub(ghostVersion, 'full').value('6.81.0');
+      const notificationsSvc = new Notifications({
+        settingsCache: {
+          get: () => [
+            {
+              custom: true,
+              id: 'advisory',
+              message: 'Update Ghost now',
+              versionRange: '',
+              createdAtVersion: '6.80.0',
+              addedAt: '2026-01-01T00:00:00.000Z',
+            },
+          ],
+        },
+      });
+
+      assert.deepEqual(notificationsSvc.browse({ user: owner }), []);
+    });
+
+    it('still hides a notice the current user dismissed', function () {
+      const advisory = { custom: true, versionRange: '<=6.36.0', seenBy: ['user-1'] };
+      assert.equal(browseOn('6.35.0', advisory).length, 0);
     });
   });
 

@@ -6,11 +6,14 @@ import {
 } from '@tryghost/admin-x-framework/api/notifications';
 import type { AlertsStore } from './alerts-store';
 
-/** Each notice shows once per page load, so clears and refetches never revive it; only a user close deletes it. */
+/**
+ * A notice shows once per page load, so clears and refetches never revive it; only a user close
+ * deletes it. Ghost can correct a notice under the same ID, so one that changed shows again.
+ */
 export function useServerNotifications(store: AlertsStore) {
   const { data } = useBrowseNotifications({ defaultErrorHandler: false });
   const { mutate: deleteNotification } = useDeleteNotification();
-  const shownIds = useRef(new Set<string>());
+  const shownVersions = useRef(new Map<string, string>());
 
   useEffect(() => {
     if (!data) {
@@ -26,10 +29,12 @@ export function useServerNotifications(store: AlertsStore) {
     }
 
     for (const notification of newestByLocation.values()) {
-      if (shownIds.current.has(notification.id)) {
+      const { id, type, dismissible, message } = notification;
+      const version = JSON.stringify([type, dismissible, message]);
+      if (shownVersions.current.get(id) === version) {
         continue;
       }
-      shownIds.current.add(notification.id);
+      shownVersions.current.set(id, version);
 
       const key = notification.location;
       store.remove((alert) => alert.key === key);

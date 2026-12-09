@@ -87,6 +87,40 @@ describe('Server notifications', () => {
     await expect(alertsScreen.alerts()).toHaveCount(2);
   });
 
+  it('follows corrections Ghost makes under the same ID, including a reverted one', async () => {
+    const critical = serverNotification({
+      id: 'advisory',
+      type: 'error',
+      dismissible: false,
+      message: 'Update Ghost now',
+    });
+    const withdrawn = serverNotification({
+      id: 'advisory',
+      type: 'info',
+      dismissible: true,
+      message: 'This advisory was withdrawn',
+    });
+    fakeTags([]);
+    const { queryClient } = await renderAdminApp('/tags', {
+      boot: { browseNotifications: { response: { notifications: [critical] } } },
+    });
+    // Another view, such as Settings → About, refetches notices once the cache is stale.
+    const refetchWith = async (notification: ServerNotification) => {
+      fakeAdminEndpoint('GET', /^\/notifications\//, { notifications: [notification] });
+      await queryClient.refetchQueries({ queryKey: ['NotificationsResponseType'] });
+    };
+    await expect.element(alertsScreen.alert(/Update Ghost now/)).toBeInTheDocument();
+
+    await refetchWith(withdrawn);
+    await expect.element(alertsScreen.alert(/Update Ghost now/)).not.toBeInTheDocument();
+    await expect.element(alertsScreen.closeButton(/advisory was withdrawn/)).toBeInTheDocument();
+
+    await refetchWith(critical);
+    await expect.element(alertsScreen.alert(/advisory was withdrawn/)).not.toBeInTheDocument();
+    await expect.element(alertsScreen.closeButton(/Update Ghost now/)).not.toBeInTheDocument();
+    await expect.element(alertsScreen.alert(/Update Ghost now/)).toBeInTheDocument();
+  });
+
   it('deletes a notice when it is closed, marking it seen', async () => {
     const deleteApi = fakeAdminEndpoint('DELETE', '/notifications/security/', null);
     await renderWithNotifications([
@@ -116,6 +150,22 @@ describe('Server notifications', () => {
 
     await expect.element(alertsScreen.alert('Older notice')).toBeVisible();
     await expect(alertsScreen.alerts()).toHaveCount(1);
+  });
+
+  it('keeps a closed notice closed when a refetch returns it unchanged', async () => {
+    fakeAdminEndpoint('DELETE', '/notifications/security/', null);
+    const notice = serverNotification({ id: 'security', message: 'Security notice' });
+    fakeTags([]);
+    const { queryClient } = await renderAdminApp('/tags', {
+      boot: { browseNotifications: { response: { notifications: [notice] } } },
+    });
+    await alertsScreen.closeButton('Security notice').click();
+
+    // As if the refetch raced the delete.
+    fakeAdminEndpoint('GET', /^\/notifications\//, { notifications: [notice] });
+    await queryClient.refetchQueries({ queryKey: ['NotificationsResponseType'] });
+
+    await expect.element(alertsScreen.alert('Security notice')).not.toBeInTheDocument();
   });
 
   it('shows a critical alert as urgent, without a close button when it cannot be dismissed', async () => {

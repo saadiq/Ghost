@@ -5,7 +5,7 @@ const logging = require('@tryghost/logging');
 const errors = require('@tryghost/errors');
 const { builder: f } = require('../../lib/filters');
 
-// Listen to settings.timezone.edited and settings.notifications.edited to bind extra logic to settings, similar to the bridge and member service
+// Listen to settings.timezone.edited to bind extra logic to settings, similar to the bridge and member service
 const events = require('../../lib/common/events');
 
 const onTimezoneEdited = function (settingModel, options) {
@@ -85,40 +85,6 @@ const onTimezoneEdited = function (settingModel, options) {
   });
 };
 
-const onNotificationsEdited = function (settingModel) {
-  let allNotifications = JSON.parse(settingModel.attributes.value || []);
-  const options = { context: { internal: true } };
-  let skip = true;
-
-  allNotifications = allNotifications.filter(function (notification) {
-    // Do not delete the release notification
-    if (Object.hasOwn(notification, 'custom') && !notification.custom) {
-      return true;
-    }
-
-    if (notification.seen && moment().diff(moment(notification.addedAt), 'month') > 2) {
-      skip = false;
-      return false;
-    }
-
-    return true;
-  });
-
-  if (skip) {
-    return;
-  }
-
-  return models.Settings.edit(
-    {
-      key: 'notifications',
-      value: JSON.stringify(allNotifications),
-    },
-    options,
-  ).catch(function (err) {
-    errors.logError(err);
-  });
-};
-
 const registerListeners = function (eventEmitter = events) {
   /**
    * WHEN timezone changes, we will:
@@ -126,13 +92,6 @@ const registerListeners = function (eventEmitter = events) {
    * - draft scheduled posts, when the published_at would be in the past
    */
   eventEmitter.on('settings.timezone.edited', onTimezoneEdited);
-
-  /**
-   * Remove all notifications, which are seen, older than 3 months.
-   * No transaction, because notifications are not sensitive and we would have to add `forUpdate`
-   * to the settings model to create real lock.
-   */
-  eventEmitter.on('settings.notifications.edited', onNotificationsEdited);
 };
 
 registerListeners();
