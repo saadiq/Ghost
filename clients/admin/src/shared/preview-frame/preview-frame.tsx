@@ -22,6 +22,7 @@ import {
 } from './renderer';
 import {
   type PreviewCommand,
+  type PreviewOptions,
   preparePreviewDocument,
   readPreviewMessage,
   toPreviewCommand,
@@ -210,7 +211,7 @@ const PreviewFrame = forwardRef<PreviewFrameHandle, PreviewFrameProps>(function 
     const rendererOrigin = renderer.origin;
     let rendered = false;
     let renders = 0;
-    let html: string | null = null;
+    let prepareOptions: PreviewOptions | null = null;
 
     const handleMessage = (event: MessageEvent) => {
       if (!iframe.contentWindow || event.source !== iframe.contentWindow) {
@@ -233,13 +234,15 @@ const PreviewFrame = forwardRef<PreviewFrameHandle, PreviewFrameProps>(function 
         const { token } = ready.data;
         rendered = true;
         window.clearTimeout(timeout);
-        html ??= preparePreviewDocument(previewDocument.html, {
+        // A page that reloads itself starts where it did the first time, with a new nonce
+        prepareOptions ??= {
           pageUrl: previewDocument.pageUrl,
           adminOrigin: window.location.origin,
           interactive: fixedInteractive,
           ...fixedOptions,
           scrollY: options.current.scrollY,
-        });
+        };
+        const html = preparePreviewDocument(previewDocument.html, prepareOptions);
         iframe.contentWindow.postMessage(
           { type: RENDERER_RENDER_MESSAGE, version: RENDERER_VERSION, token, sizing: false, html },
           rendererOrigin,
