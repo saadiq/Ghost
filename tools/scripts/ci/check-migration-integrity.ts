@@ -26,11 +26,12 @@ interface PublishedVersion extends MinorVersion {
  * Throws an Error including stderr/stdout on failure so callers can surface a
  * useful message instead of an opaque exec error.
  */
-function runGit(args: string[]): string {
+function runGit(args: string[], cwd?: string): string {
   try {
     // stderr piped, not inherited: the fallback below probes a ref that may
     // not exist, and git's complaint should reach the thrown error, not the log.
     return execFileSync('git', args, {
+      cwd,
       encoding: 'utf8',
       stdio: ['ignore', 'pipe', 'pipe'],
     }).trim();
@@ -317,6 +318,49 @@ export function checkNextFolderCollision(
 }
 
 /**
+ * What Check 2 needs to know about the tree that merging `headSha` into
+ * `baseSha` makes. The pull request's own tree is not enough: the base branch
+ * may have gained a numbered folder, or migrations in `versions/next`, since
+ * the pull request branched off, and each side passes Check 2 on its own.
+ *
+ * Returns null when the two do not merge cleanly. The pull request then has to
+ * take the base branch in, after which its own tree is the merged one.
+ *
+ * @param cwd - the repository to read, the current directory by default
+ */
+export function readMergedMigrations(
+  baseSha: string,
+  headSha: string,
+  cwd?: string,
+): { versionFolders: string[]; nextHasMigrations: boolean; packageVersion: string } | null {
+  let tree: string;
+  try {
+    // Exits with 1 on a conflict.
+    tree = runGit(['merge-tree', '--write-tree', baseSha, headSha], cwd);
+  } catch {
+    return null;
+  }
+  const list = (dir: string) => {
+    try {
+      return runGit(['ls-tree', '--name-only', `${tree}:${dir}`], cwd)
+        .split('\n')
+        .filter(Boolean);
+    } catch {
+      // The directory is not in the tree.
+      return [];
+    }
+  };
+  const pkg = JSON.parse(runGit(['show', `${tree}:${PACKAGE_JSON_PATH}`], cwd)) as {
+    version: string;
+  };
+  return {
+    versionFolders: list(MIGRATIONS_PATH),
+    nextHasMigrations: list(`${MIGRATIONS_PATH}/next`).some((file) => !file.startsWith('.')),
+    packageVersion: pkg.version,
+  };
+}
+
+/**
  * Check 4: Init scripts must not be added, removed or renamed. A new one can
  * mark pending versioned migrations as applied on upgrade without running
  * them, and test DB builders skip the existing two by position. Editing a
@@ -372,9 +416,9 @@ function prNameStatus(baseSha: string, compareSha: string): string {
 }
 
 /**
- * Entry point. Runs the orphaned-folder check unconditionally and the
- * new migration placement and init checks when PR_BASE_SHA / PR_COMPARE_SHA env vars are
- * present. Aggregates failures into a single thrown error so the CI job
+ * Entry point. Runs the orphaned-folder and next-folder checks unconditionally and the
+ * new migration placement, init and merged next-folder checks when PR_BASE_SHA /
+ * PR_COMPARE_SHA env vars are present. Aggregates failures into a single thrown error so the CI job
  * reports every problem at once.
  */
 function main() {
@@ -424,6 +468,22 @@ function main() {
     const initError = checkInitScripts(nameStatus);
     if (initError) {
       errors.push(initError);
+    }
+
+    // Check 2 again, on the tree this pull request makes once it is merged.
+    const merged = collisionError ? null : readMergedMigrations(baseSha, compareSha);
+    const mergedCollisionError =
+      merged &&
+      checkNextFolderCollision(
+        merged.versionFolders,
+        merged.nextHasMigrations,
+        merged.packageVersion,
+      );
+    if (mergedCollisionError) {
+      errors.push(
+        `Once merged into ${baseRef ?? 'the base branch'}: ${mergedCollisionError}\n` +
+          'Take the base branch into this pull request first.',
+      );
     }
   } else {
     console.log(
