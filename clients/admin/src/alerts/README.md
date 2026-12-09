@@ -20,7 +20,10 @@ in a toast (`toast` from `sonner`) instead.
 - `useServerNotifications()` loads `/notifications/` for staff who can read
   them and shows custom notices, one per location: the one the server lists
   last. Each shows once per page load. Closing a notice deletes it, which
-  marks it seen for that user; programmatic removal does not.
+  marks it seen for that user; programmatic removal does not. A notice with
+  `dismissible: false` has no close button, because the server refuses to
+  delete it. Release notices (`custom: false`) are not alerts; Settings
+  → About shows the latest one as "Update available".
 - `useUpgradeStatusAlerts()` shows an error alert when a Ghost API request fails
   because Ghost was upgraded since the page loaded, or is still under
   maintenance after the request's retries. Each shows at most once per page

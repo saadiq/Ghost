@@ -73,10 +73,11 @@ describe('Server notifications', () => {
       .toHaveAttribute('href', 'https://ghost.org/');
   });
 
-  it('shows only the last custom notice per location and skips the rest', async () => {
+  it('shows only the newest custom notice per location and skips the rest', async () => {
+    // Ghost lists notices newest first.
     await renderWithNotifications([
-      serverNotification({ id: 'older', message: 'Older notice' }),
       serverNotification({ id: 'newer', message: 'Newer notice' }),
+      serverNotification({ id: 'older', message: 'Older notice' }),
       serverNotification({ id: 'top', message: 'Top notice', location: 'top' }),
       serverNotification({ id: 'upgrade', message: 'Upgrade notice', custom: false }),
     ]);
@@ -96,6 +97,70 @@ describe('Server notifications', () => {
 
     await expect.element(alertsScreen.alert('Security notice')).not.toBeInTheDocument();
     await expect.poll(() => deleteApi.requests.length).toBe(1);
+  });
+
+  it('shows the next notice for a location once the newest is closed', async () => {
+    const older = serverNotification({ id: 'older', message: 'Older notice' });
+    fakeAdminEndpoint('DELETE', '/notifications/newer/', () => {
+      // Ghost no longer lists a notice the user closed.
+      fakeAdminEndpoint('GET', /^\/notifications\//, { notifications: [older] });
+      return null;
+    });
+    await renderWithNotifications([
+      serverNotification({ id: 'newer', message: 'Newer notice' }),
+      older,
+    ]);
+    await expect.element(alertsScreen.alert('Older notice')).not.toBeInTheDocument();
+
+    await alertsScreen.closeButton('Newer notice').click();
+
+    await expect.element(alertsScreen.alert('Older notice')).toBeVisible();
+    await expect(alertsScreen.alerts()).toHaveCount(1);
+  });
+
+  it('shows a critical alert as urgent, without a close button when it cannot be dismissed', async () => {
+    await renderWithNotifications([
+      serverNotification({
+        id: 'advisory',
+        type: 'error',
+        dismissible: false,
+        message: 'Update Ghost now. <a href="https://ghost.org/">Read the advisory</a>',
+      }),
+    ]);
+
+    const advisory = alertsScreen.alert(/Update Ghost now/);
+    await expect.element(advisory).toHaveAttribute('role', 'alert');
+    await expect.element(advisory).toHaveClass('bg-destructive');
+    await expect.element(advisory).toHaveTextContent('Update Ghost now. Read the advisory');
+    await expect.element(alertsScreen.closeButton(/Update Ghost now/)).not.toBeInTheDocument();
+  });
+
+  it('shows the newest of two critical alerts that cannot be dismissed', async () => {
+    await renderWithNotifications([
+      serverNotification({
+        id: 'newer',
+        type: 'error',
+        dismissible: false,
+        message: 'Newer advisory',
+      }),
+      serverNotification({
+        id: 'older',
+        type: 'error',
+        dismissible: false,
+        message: 'Older advisory',
+      }),
+    ]);
+
+    await expect.element(alertsScreen.alert('Newer advisory')).toBeVisible();
+    await expect(alertsScreen.alerts()).toHaveCount(1);
+  });
+
+  it('keeps the close button on a critical alert that can be dismissed', async () => {
+    await renderWithNotifications([
+      serverNotification({ id: 'advisory', type: 'error', message: 'Update Ghost now.' }),
+    ]);
+
+    await expect.element(alertsScreen.closeButton('Update Ghost now.')).toBeVisible();
   });
 
   it('never loads notices for authors', async () => {

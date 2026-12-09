@@ -17,14 +17,15 @@ export function useServerNotifications(store: AlertsStore) {
       return;
     }
 
-    const lastByLocation = new Map<string | undefined, ServerNotification>();
+    // Ghost lists notices newest first, so the newest notice for each location shows.
+    const newestByLocation = new Map<string | undefined, ServerNotification>();
     for (const notification of data.notifications) {
-      if (notification.custom) {
-        lastByLocation.set(notification.location, notification);
+      if (notification.custom && !newestByLocation.has(notification.location)) {
+        newestByLocation.set(notification.location, notification);
       }
     }
 
-    for (const notification of lastByLocation.values()) {
+    for (const notification of newestByLocation.values()) {
       if (shownIds.current.has(notification.id)) {
         continue;
       }
@@ -36,6 +37,7 @@ export function useServerNotifications(store: AlertsStore) {
         type: notification.type,
         message: { html: notification.message },
         key,
+        dismissible: notification.dismissible !== false,
         onClose: () => deleteNotification(notification.id),
       });
     }
