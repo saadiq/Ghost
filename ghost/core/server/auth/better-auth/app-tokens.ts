@@ -8,6 +8,8 @@ export interface AppTokenInstallation {
   id: string;
   active: boolean;
   scopes: readonly string[];
+  /** Moves on when the installation's open app sessions end, which deletes their tokens */
+  sessionRevision: number;
 }
 
 /** An app user token for an app session, bound to the staff session it was issued in. */
@@ -101,6 +103,7 @@ export function createAppTokens(deps: AppTokensDeps): AppTokens {
           installationId: installation.id,
           active: installation.active,
           scopes: installation.scopes,
+          sessionRevision: installation.sessionRevision,
         },
       });
     },

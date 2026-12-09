@@ -1,4 +1,5 @@
 import type { ManifestChange } from '@tryghost/app-contracts';
+import { appPageUrl } from '@tryghost/app-contracts';
 import { compareManifests } from '@tryghost/app-contracts/manifest';
 import type { AddedRow } from './app-installations-repository';
 import type { Installation } from './codec';
@@ -148,4 +149,20 @@ export function recheckWrite(manifests: Manifests): ManifestWrite {
         row: { loaded, source: 'update', requiresApproval: true, changes: decision.changes },
       };
   }
+}
+
+/**
+ * Whether approving `next` ends the installation's open app sessions. They end unless the
+ * installation stays active at the same manifest URL and page, so a silent change or a removed
+ * scope leaves them running, while lifting a suspension or a move restarts them.
+ */
+export function endsSessions(
+  current: Pick<Installation, 'status' | 'manifest_url' | 'manifest'>,
+  next: Pick<LoadedManifest, 'manifestUrl' | 'manifest'>,
+): boolean {
+  return (
+    current.status !== 'active' ||
+    current.manifest_url !== next.manifestUrl ||
+    appPageUrl(current.manifest) !== appPageUrl(next.manifest)
+  );
 }

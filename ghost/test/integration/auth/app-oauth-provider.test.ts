@@ -187,7 +187,12 @@ describe("Better Auth's OAuth provider for apps", function () {
       const session = await staffSession(auth);
 
       assert.equal(tokens.availability(), 'needs_restart');
-      await tokens.reconcileClient({ id, active: true, scopes: ['post:browse'] });
+      await tokens.reconcileClient({
+        id,
+        active: true,
+        scopes: ['post:browse'],
+        sessionRevision: 0,
+      });
       await assert.rejects(
         tokens.issue({ installationId: id, userId: owner.id, sessionId: session.id, scopes: [] }),
         { statusCode: 500 },
@@ -303,7 +308,12 @@ describe("Better Auth's OAuth provider for apps", function () {
     it('writes an unowned, lowercase user client, and repeating it changes nothing', async function () {
       const auth = build({ apps: true });
       const id = installationId();
-      const body = { installationId: id, active: true, scopes: ['post:browse', 'tag:browse'] };
+      const body = {
+        installationId: id,
+        active: true,
+        scopes: ['post:browse', 'tag:browse'],
+        sessionRevision: 0,
+      };
 
       await auth.api.reconcileAppClient({ body });
       const first = await knex('oauth_clients')
@@ -326,10 +336,10 @@ describe("Better Auth's OAuth provider for apps", function () {
       const id = installationId();
 
       await auth.api.reconcileAppClient({
-        body: { installationId: id, active: true, scopes: ['post:browse'] },
+        body: { installationId: id, active: true, scopes: ['post:browse'], sessionRevision: 0 },
       });
       await auth.api.reconcileAppClient({
-        body: { installationId: id, active: false, scopes: ['tag:browse'] },
+        body: { installationId: id, active: false, scopes: ['tag:browse'], sessionRevision: 0 },
       });
       const row = await knex('oauth_clients')
         .where({ client_id: userClientId(id) })
@@ -343,7 +353,7 @@ describe("Better Auth's OAuth provider for apps", function () {
       const auth = build({ apps: true });
       const id = installationId();
       await auth.api.reconcileAppClient({
-        body: { installationId: id, active: true, scopes: ['post:browse'] },
+        body: { installationId: id, active: true, scopes: ['post:browse'], sessionRevision: 0 },
       });
       const kept = await issue(auth, { id, sessionId: (await staffSession(auth)).id });
       // A token that outlived the suspension, such as one issued while it was being written
@@ -352,7 +362,7 @@ describe("Better Auth's OAuth provider for apps", function () {
         .update({ disabled: true });
 
       await auth.api.reconcileAppClient({
-        body: { installationId: id, active: true, scopes: ['post:browse'] },
+        body: { installationId: id, active: true, scopes: ['post:browse'], sessionRevision: 0 },
       });
 
       assert.equal(await tokenCount(), 0);
@@ -396,7 +406,12 @@ describe("Better Auth's OAuth provider for apps", function () {
         .map((c) => c.split(';')[0])
         .join('; ');
       const id = installationId();
-      const ghostClient = appUserClient({ installationId: id, active: true, scopes: [] });
+      const ghostClient = appUserClient({
+        installationId: id,
+        active: true,
+        scopes: [],
+        sessionRevision: 0,
+      });
       const created = await reference.api.adminCreateOAuthClient({
         headers: new Headers({ cookie }),
         body: {
@@ -414,7 +429,7 @@ describe("Better Auth's OAuth provider for apps", function () {
         },
       });
       await build({ apps: true }).api.reconcileAppClient({
-        body: { installationId: id, active: true, scopes: ['post:browse'] },
+        body: { installationId: id, active: true, scopes: ['post:browse'], sessionRevision: 0 },
       });
 
       const providerRow = await knex('oauth_clients')
@@ -449,7 +464,7 @@ describe("Better Auth's OAuth provider for apps", function () {
       const id = installationId();
       const session = await staffSession(auth);
       await auth.api.reconcileAppClient({
-        body: { installationId: id, active: true, scopes: ['post:browse'] },
+        body: { installationId: id, active: true, scopes: ['post:browse'], sessionRevision: 0 },
       });
 
       const before = Date.now();
@@ -488,7 +503,7 @@ describe("Better Auth's OAuth provider for apps", function () {
       const id = installationId();
       const session = await staffSession(auth);
       await auth.api.reconcileAppClient({
-        body: { installationId: id, active: true, scopes: ['post:browse'] },
+        body: { installationId: id, active: true, scopes: ['post:browse'], sessionRevision: 0 },
       });
 
       const token = await issue(auth, {
@@ -513,7 +528,7 @@ describe("Better Auth's OAuth provider for apps", function () {
         refused: 'client_unavailable',
       });
       await auth.api.reconcileAppClient({
-        body: { installationId: id, active: false, scopes: ['post:browse'] },
+        body: { installationId: id, active: false, scopes: ['post:browse'], sessionRevision: 0 },
       });
       assert.deepEqual(await auth.api.issueAppUserToken({ body }), {
         token: null,
@@ -525,7 +540,7 @@ describe("Better Auth's OAuth provider for apps", function () {
       const auth = build({ apps: true });
       const id = installationId();
       await auth.api.reconcileAppClient({
-        body: { installationId: id, active: true, scopes: ['post:browse'] },
+        body: { installationId: id, active: true, scopes: ['post:browse'], sessionRevision: 0 },
       });
 
       assert.deepEqual(
@@ -546,7 +561,7 @@ describe("Better Auth's OAuth provider for apps", function () {
       const id = installationId();
       const editor = testUtils.DataGenerator.Content.users[2];
       await auth.api.reconcileAppClient({
-        body: { installationId: id, active: true, scopes: ['post:browse'] },
+        body: { installationId: id, active: true, scopes: ['post:browse'], sessionRevision: 0 },
       });
       const refusedIn = async (sessionId: string) =>
         auth.api.issueAppUserToken({
@@ -578,7 +593,7 @@ describe("Better Auth's OAuth provider for apps", function () {
       const auth = build({ apps: true });
       const id = installationId();
       await auth.api.reconcileAppClient({
-        body: { installationId: id, active: true, scopes: ['post:browse'] },
+        body: { installationId: id, active: true, scopes: ['post:browse'], sessionRevision: 0 },
       });
       const session = await staffSession(auth);
       const sessionExpiresAt = new Date(Date.now() + 600_000);
@@ -597,7 +612,7 @@ describe("Better Auth's OAuth provider for apps", function () {
       const auth = build({ apps: true });
       const id = installationId();
       await auth.api.reconcileAppClient({
-        body: { installationId: id, active: true, scopes: ['post:browse'] },
+        body: { installationId: id, active: true, scopes: ['post:browse'], sessionRevision: 0 },
       });
 
       const signedOut = await issue(auth, { id, sessionId: (await staffSession(auth)).id });
@@ -616,7 +631,7 @@ describe("Better Auth's OAuth provider for apps", function () {
 
       const deactivated = await issue(auth, { id, sessionId: (await staffSession(auth)).id });
       await auth.api.reconcileAppClient({
-        body: { installationId: id, active: false, scopes: ['post:browse'] },
+        body: { installationId: id, active: false, scopes: ['post:browse'], sessionRevision: 0 },
       });
       assert.equal(await validate(auth, deactivated.accessToken), null);
       assert.equal((await knex('oauth_access_tokens').count({ count: '*' }))[0].count, 0);
@@ -626,7 +641,7 @@ describe("Better Auth's OAuth provider for apps", function () {
       const auth = build({ apps: true });
       const id = installationId();
       await auth.api.reconcileAppClient({
-        body: { installationId: id, active: true, scopes: ['post:browse'] },
+        body: { installationId: id, active: true, scopes: ['post:browse'], sessionRevision: 0 },
       });
       const token = await issue(auth, { id, sessionId: (await staffSession(auth)).id });
 
@@ -642,7 +657,7 @@ describe("Better Auth's OAuth provider for apps", function () {
       const auth = build({ apps: true });
       const id = installationId();
       await auth.api.reconcileAppClient({
-        body: { installationId: id, active: true, scopes: ['post:browse'] },
+        body: { installationId: id, active: true, scopes: ['post:browse'], sessionRevision: 0 },
       });
       const token = await issue(auth, { id, sessionId: (await staffSession(auth)).id });
 
@@ -668,7 +683,7 @@ describe("Better Auth's OAuth provider for apps", function () {
       const auth = build({ apps: true });
       const id = installationId();
       await auth.api.reconcileAppClient({
-        body: { installationId: id, active: true, scopes: ['post:browse'] },
+        body: { installationId: id, active: true, scopes: ['post:browse'], sessionRevision: 0 },
       });
       const session = await staffSession(auth);
       const token = await issue(auth, { id, sessionId: session.id });
@@ -688,7 +703,7 @@ describe("Better Auth's OAuth provider for apps", function () {
       const id = installationId();
       const editor = testUtils.DataGenerator.Content.users[2];
       await auth.api.reconcileAppClient({
-        body: { installationId: id, active: true, scopes: ['post:browse'] },
+        body: { installationId: id, active: true, scopes: ['post:browse'], sessionRevision: 0 },
       });
       const { session } = await auth.api.createVerifiedSession({
         body: { userId: editor.id, origin },
@@ -724,7 +739,7 @@ describe("Better Auth's OAuth provider for apps", function () {
         const auth = build({ apps: true });
         const id = installationId();
         await auth.api.reconcileAppClient({
-          body: { installationId: id, active: true, scopes: ['post:browse'] },
+          body: { installationId: id, active: true, scopes: ['post:browse'], sessionRevision: 0 },
         });
 
         for (const [what, change] of malformed) {
@@ -746,7 +761,7 @@ describe("Better Auth's OAuth provider for apps", function () {
         const auth = build({ apps: true });
         const id = installationId();
         await auth.api.reconcileAppClient({
-          body: { installationId: id, active: true, scopes: ['post:browse'] },
+          body: { installationId: id, active: true, scopes: ['post:browse'], sessionRevision: 0 },
         });
 
         for (const [what, change] of malformed) {
@@ -763,7 +778,7 @@ describe("Better Auth's OAuth provider for apps", function () {
         const auth = build({ apps: true });
         const id = installationId();
         await auth.api.reconcileAppClient({
-          body: { installationId: id, active: true, scopes: ['post:browse'] },
+          body: { installationId: id, active: true, scopes: ['post:browse'], sessionRevision: 0 },
         });
         const session = await staffSession(auth);
         await changeSessionRows(auth, (row) => ({ ...row, unread: 'column' }));
@@ -784,7 +799,7 @@ describe("Better Auth's OAuth provider for apps", function () {
       const session = await staffSession(auth);
       for (const id of [first, second]) {
         await auth.api.reconcileAppClient({
-          body: { installationId: id, active: true, scopes: ['post:browse'] },
+          body: { installationId: id, active: true, scopes: ['post:browse'], sessionRevision: 0 },
         });
       }
       const firstToken = await issue(auth, { id: first, sessionId: session.id });
@@ -802,7 +817,7 @@ describe("Better Auth's OAuth provider for apps", function () {
       const id = installationId();
       const editor = testUtils.DataGenerator.Content.users[2];
       await auth.api.reconcileAppClient({
-        body: { installationId: id, active: true, scopes: ['post:browse'] },
+        body: { installationId: id, active: true, scopes: ['post:browse'], sessionRevision: 0 },
       });
       await issue(auth, { id, sessionId: (await staffSession(auth)).id });
       const { session: editorSession } = await auth.api.createVerifiedSession({
@@ -826,7 +841,7 @@ describe("Better Auth's OAuth provider for apps", function () {
       const auth = build({ apps: true });
       const id = installationId();
       await auth.api.reconcileAppClient({
-        body: { installationId: id, active: true, scopes: ['post:browse'] },
+        body: { installationId: id, active: true, scopes: ['post:browse'], sessionRevision: 0 },
       });
       await issue(auth, { id, sessionId: (await staffSession(auth)).id });
       await unbindTokens();
@@ -841,7 +856,7 @@ describe("Better Auth's OAuth provider for apps", function () {
       const id = installationId();
       const { cookie } = await signIn(auth);
       await auth.api.reconcileAppClient({
-        body: { installationId: id, active: true, scopes: ['post:browse'] },
+        body: { installationId: id, active: true, scopes: ['post:browse'], sessionRevision: 0 },
       });
       await issue(auth, { id, sessionId: (await staffSession(auth)).id });
       await unbindTokens();
@@ -870,7 +885,7 @@ describe("Better Auth's OAuth provider for apps", function () {
         });
         const id = installationId();
         await auth.api.reconcileAppClient({
-          body: { installationId: id, active: true, scopes: ['post:browse'] },
+          body: { installationId: id, active: true, scopes: ['post:browse'], sessionRevision: 0 },
         });
         await issue(auth, { id, sessionId: (await staffSession(auth)).id });
         const { adapter } = await auth.$context;
@@ -925,7 +940,7 @@ describe("Better Auth's OAuth provider for apps", function () {
       const auth = build({ apps: true });
       const [id, other] = [installationId(), installationId()];
       await auth.api.reconcileAppClient({
-        body: { installationId: id, active: true, scopes: ['post:browse'] },
+        body: { installationId: id, active: true, scopes: ['post:browse'], sessionRevision: 0 },
       });
       const token = await issue(auth, { id, sessionId: (await staffSession(auth)).id });
 
@@ -961,7 +976,7 @@ describe("Better Auth's OAuth provider for apps", function () {
       const id = installationId();
       const { cookie } = await signIn(auth);
       await auth.api.reconcileAppClient({
-        body: { installationId: id, active: true, scopes: ['post:browse'] },
+        body: { installationId: id, active: true, scopes: ['post:browse'], sessionRevision: 0 },
       });
       const clientId = userClientId(id);
       const { accessToken } = await issue(auth, { id, sessionId: (await staffSession(auth)).id });
@@ -1015,7 +1030,7 @@ describe("Better Auth's OAuth provider for apps", function () {
       const auth = build({ apps: true });
       const id = installationId();
       await auth.api.reconcileAppClient({
-        body: { installationId: id, active: true, scopes: ['post:browse'] },
+        body: { installationId: id, active: true, scopes: ['post:browse'], sessionRevision: 0 },
       });
 
       await assert.rejects(

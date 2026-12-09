@@ -23,6 +23,7 @@ import { ensureTransaction, transactionOf } from '../../lib/ensure-transaction';
 import {
   approvalWrite,
   changesFrom,
+  endsSessions,
   installChanges,
   recheckWrite,
   type ManifestWrite,
@@ -76,9 +77,9 @@ export interface AppInstallationPreview {
 }
 
 /**
- * The session is pinned to `installation.revision` as it was when the session started.
- * Every change to the installation increments the revision, so the session ends once it
- * changes. Only an active installation gets a token.
+ * The session is pinned to `installation.session_revision` as it was when the session started,
+ * and ends once it changes: on a suspension, an uninstall or a move, but not on a silent change
+ * or a removed scope. Only an active installation gets a token.
  */
 export interface AppSession {
   installation: Installation;
@@ -410,9 +411,16 @@ export class AppInstallationsService {
     return { installation, token: null, preview };
   }
 
-  /** A fresh app user token for a session started at `revision`; see `AppSessionTokens.renew`. */
-  createToken(id: string, revision: number, principal: Principal | null): Promise<AppSessionToken> {
-    return this.sessionTokens.renew(id, revision, principal);
+  /**
+   * A fresh app user token for a session started at `sessionRevision`; see
+   * `AppSessionTokens.renew`.
+   */
+  createToken(
+    id: string,
+    sessionRevision: number,
+    principal: Principal | null,
+  ): Promise<AppSessionToken> {
+    return this.sessionTokens.renew(id, sessionRevision, principal);
   }
 
   /**
@@ -655,11 +663,14 @@ export class AppInstallationsService {
           case 'nothing':
             return null;
           case 'approve_existing':
-            await locked.activate(write.manifestId);
+            // The approved manifest again, or the pending one of a suspended installation
+            await locked.activate(write.manifestId, {
+              endsSessions: current.status !== 'active' || write.manifestId !== current.manifest_id,
+            });
             return write.manifestId;
           case 'add_approved': {
             const added = await locked.addManifest(write.row);
-            await locked.activate(added);
+            await locked.activate(added, { endsSessions: endsSessions(current, write.row.loaded) });
             return added;
           }
           case 'add_pending': {
