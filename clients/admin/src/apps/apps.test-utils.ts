@@ -45,11 +45,13 @@ export const imageSources = (container: Element) =>
     (image) => image.getAttribute('src') ?? image.getAttribute('href'),
   );
 
+/** An installation. A new revision ends its sessions too, unless the session revision is given. */
 export const installation = (overrides: Partial<AppInstallation> = {}): AppInstallation => ({
   id: 'installation-1',
   app_id: 'com.example.podcast',
   status: 'active',
   revision: 0,
+  session_revision: overrides.revision ?? 0,
   manifest_url: MANIFEST_URL,
   manifest: manifest(),
   icon_data_url: null,

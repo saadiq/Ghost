@@ -22,7 +22,7 @@ export type Site = Readonly<StartContext['site']>;
  */
 export type User = Readonly<StartContext['user']>;
 
-/** The session with Admin: the installation's revision when the session started. */
+/** The session with Admin: the installation's session revision when the session started. */
 export type Session = Readonly<StartContext['session']>;
 
 /**
@@ -111,7 +111,7 @@ export interface Ghost {
   readonly user: User;
   /** The theme Admin shows now. `mode` is always `light` or `dark`. */
   readonly theme: Readonly<Theme>;
-  /** The installation's revision when this session started. */
+  /** The installation's session revision when this session started. */
   readonly session: Session;
   /**
    * The permission keys the app was approved for on this site. They don't change while the

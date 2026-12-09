@@ -209,18 +209,19 @@ type ReceivedSession<Session extends AppSession = AppSession> = Session & { rece
 const SESSION_END_SEARCH_PARAMS: Record<string, string> = {};
 
 /**
- * Ends the session when a fresh read of the installation shows a higher revision than the one the
- * session started with. The app would then be running an unapproved manifest, or nothing at all.
- * Only a read made during this session counts, and only a higher revision ends it. Revisions only
- * increase, so a read sent before the session started that arrives after it shows a lower revision.
+ * Ends the session when a fresh read of the installation shows a higher session revision than the
+ * one the session started with. The app would then be running an unapproved manifest, at an old
+ * URL, or nothing at all. Only a read made during this session counts, and only a higher session
+ * revision ends it. It only increases, so a read sent before the session started that arrives after
+ * it shows a lower one.
  *
  * This only sees changes this tab reads. Ghost catches the rest: the app's calls are refused once
- * the installation isn't active, and renewing the token ends the session once its revision
- * changed.
+ * the installation isn't active or its tokens are deleted, and renewing the token ends the session
+ * once its session revision changed.
  */
 function useSessionEnd(session: AppSession, onEnded: () => void) {
   const [since] = useState(() => Date.now());
-  const started = session.installation.revision;
+  const started = session.installation.session_revision;
   const { data, dataUpdatedAt, isFetching } = useReadAppInstallation(session.installation.id, {
     defaultErrorHandler: false,
     // Without the history the details page shows; this one has no use for it.
@@ -235,12 +236,17 @@ function useSessionEnd(session: AppSession, onEnded: () => void) {
     // change made in another window side by side isn't seen until the page next opens.
     refetchOnWindowFocus: 'always',
   });
-  const revision = data?.app_installations[0]?.revision;
+  const sessionRevision = data?.app_installations[0]?.session_revision;
   useEffect(() => {
-    if (!isFetching && dataUpdatedAt >= since && revision !== undefined && revision > started) {
+    if (
+      !isFetching &&
+      dataUpdatedAt >= since &&
+      sessionRevision !== undefined &&
+      sessionRevision > started
+    ) {
       onEnded();
     }
-  }, [dataUpdatedAt, isFetching, onEnded, revision, started, since]);
+  }, [dataUpdatedAt, isFetching, onEnded, sessionRevision, started, since]);
 }
 
 const NO_INSETS: SafeArea = { top: 0, right: 0, bottom: 0, left: 0 };
@@ -296,7 +302,7 @@ const AppFrame: React.FC<{
     site: { url: site.url, title: site.title, timezone, locale: site.locale },
     user: { id: user.id, role: user.roles[0]?.name ?? '' },
     theme,
-    session: { revision: installation.revision },
+    session: { revision: installation.session_revision },
     scopes: [...manifest.scopes],
     path,
     layout,
@@ -330,8 +336,8 @@ const AppFrame: React.FC<{
     createAppFrameSession({
       surfaceOrigin,
       context: () => contextRef.current,
-      // The session is pinned to this installation's revision, so its approved scopes hold for
-      // as long as the session does.
+      // The scopes approved when the session started. A scope removed since is refused by Ghost
+      // from the app's next call that needs it.
       fetchAdminApi: createAdminApiFetch({
         apiRoot: new URL(apiUrl('/')),
         approvedScopes: approvedScopes(manifest.scopes),
