@@ -104,6 +104,13 @@ export function createManifestLoader({
     }
     const parsed = parseManifest(parseJson(signed.payload, manifestUrl), { ...rules, manifestUrl });
     if (!parsed.success) {
+      if (parsed.reason === 'ghost_too_old') {
+        throw new errors.ValidationError({
+          message: `This app needs Ghost ${parsed.minGhostVersion} or later.`,
+          code: 'APP_GHOST_TOO_OLD' satisfies AppFailureCode,
+          context: `This site runs Ghost ${parsed.ghostVersion}.`,
+        });
+      }
       const context = formatManifestErrors(parsed.errors, '; ');
       if (parsed.reason === 'manifest_url_mismatch') {
         throw new errors.ValidationError({
