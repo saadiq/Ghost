@@ -40,6 +40,25 @@ describe('configure (knex config)', function () {
       });
       assert.notEqual(knexConfig.connection, dbConfig.connection);
     });
+
+    it('allows public key retrieval only without TLS or a pinned key', function () {
+      const connectionFor = (extra: Record<string, unknown>) =>
+        (
+          configure(frozen({ client: 'mysql2', connection: { host: '127.0.0.1', ...extra } })) as {
+            connection: Record<string, unknown>;
+          }
+        ).connection;
+
+      assert.equal(connectionFor({}).allowPublicKeyRetrieval, true);
+      assert.equal(connectionFor({ ssl: false }).allowPublicKeyRetrieval, true);
+      assert.equal(connectionFor({ ssl: {} }).allowPublicKeyRetrieval, undefined);
+      assert.equal(connectionFor({ ssl: 'Amazon RDS' }).allowPublicKeyRetrieval, undefined);
+      assert.equal(connectionFor({ serverPublicKey: 'PEM' }).allowPublicKeyRetrieval, undefined);
+      assert.equal(
+        connectionFor({ allowPublicKeyRetrieval: false }).allowPublicKeyRetrieval,
+        false,
+      );
+    });
   });
 
   describe('better-sqlite3', function () {

@@ -88,6 +88,12 @@ export function configure(dbConfig: DatabaseConfig): Knex.Config {
     connection.charset = 'utf8mb4';
     connection.decimalNumbers = true;
 
+    // mysql2 3.26 refuses caching_sha2_password full auth over plain TCP without this
+    const hasTls = Boolean(connection.ssl) || Boolean(connection.serverPublicKey);
+    if (!hasTls && !Object.hasOwn(connection, 'allowPublicKeyRetrieval')) {
+      connection.allowPublicKeyRetrieval = true;
+    }
+
     if (process.env.REQUIRE_INFILE_STREAM) {
       if (process.env.NODE_ENV === 'development' || process.env.ALLOW_INFILE_STREAM) {
         connection.infileStreamFactory = (path: string) => fs.createReadStream(path);
