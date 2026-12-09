@@ -213,8 +213,8 @@ Auth only in part, because they match `ghost/shared/`:
   so that file may call `defineModule`.
 - `shared-modules-started-by-bootstrap` also protects its `index.ts`: only
   bootstrap imports it at runtime, and other code imports its types.
-- `shared-modules-through-index` does not check it. Core's
-  `session-controller.ts` still imports the plugins' error codes directly.
+- `shared-modules-through-index` does not check it. Core already reaches it
+  only through type imports of its `index.ts`, as it must once it moves.
 - `shared-modules-receive-dependencies` does not check it. Its files still
   import Core code: `plugins/app-clients.ts` imports `lib/db-types/json`.
 
